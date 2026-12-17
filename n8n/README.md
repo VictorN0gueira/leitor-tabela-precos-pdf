@@ -45,8 +45,8 @@ ocr_scan`.
 
 ## Credenciais que precisam ser configuradas
 
-Nada de segredo vai no JSON. Cada nó referencia uma credencial por nome; você seleciona as suas
-ao importar.
+Nada de segredo vai no JSON, e as credenciais vêm **vazias** de propósito: ao importar, cada nó
+da tabela abaixo pede que você selecione a sua. Nenhuma credencial fica no arquivo.
 
 | Credencial | Nós | Para quê |
 |---|---|---|
@@ -71,14 +71,23 @@ avalie antes de ligar.
 - O corpo da requisição é montado no nó "Prepara chamada de visão"; a resposta é lida em "Lê
   resposta da IA" (`choices[0].message.content`).
 
+## Configurar a planilha Google
+
+O fluxo grava numa planilha Google com duas abas. Monte assim:
+
+1. Crie uma planilha nova. Renomeie a primeira aba para **`Preços`** e crie uma segunda, **`Conferência`**.
+2. Na **linha 1** de cada aba, cole os cabeçalhos exatamente (o nó grava por nome de coluna, no modo "Map Automatically"):
+   - **Preços**: `lote, pagina, secao, codigo, produto, variacao, medidas_cm, preco_rs, preco_texto, status, origem, confianca, observacao`
+   - **Conferência**: os mesmos, mais `decisao, valor_conferido` (preenchidos pela pessoa ao conferir)
+3. Pegue o **ID** da planilha: na URL `https://docs.google.com/spreadsheets/d/<ID>/edit`, é o trecho entre `/d/` e `/edit`.
+4. A conta Google da credencial do n8n precisa ter acesso **Editor** à planilha. Se a planilha foi criada por outra conta, compartilhe com a do n8n como Editor.
+
 ## Como importar e testar
 
 1. No n8n: Workflows, Import from File, escolha `workflow-precos.json`.
-2. Crie uma planilha Google com duas abas e cole os cabeçalhos na linha 1:
-   - aba `Preços`: `lote, pagina, secao, codigo, produto, variacao, medidas_cm, preco_rs, preco_texto, status, origem, confianca, observacao`
-   - aba `Conferência`: os mesmos, mais `decisao, valor_conferido`
-3. Abra o nó **Parâmetros** e troque `planilha_id` (o trecho entre `/d/` e `/edit` da URL da
-   planilha), `destinatario_conferencia` e `remetente_email`. Confirme `modelo_visao`.
+2. Configure a planilha Google (seção acima) e deixe o ID à mão.
+3. Abra o nó **Parâmetros** e preencha `planilha_id` (vem como `COLE_AQUI_O_ID_DA_PLANILHA_GOOGLE`),
+   `destinatario_conferencia` e `remetente_email`. Confirme `modelo_visao`.
 4. Selecione as credenciais nos nós marcados (tabela acima). No nó "IA de visão", escolha a sua
    credencial OpenAI.
 5. Clique em "Execute workflow" para armar; o gatilho do formulário abre a página de upload.
