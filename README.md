@@ -64,9 +64,11 @@ funciona por dentro: `codigo/README.md`.
 
 ## A planilha de saída
 
-Uma linha por preço. Colunas: `pagina, secao, codigo, produto, variacao, medidas_cm, preco_rs,
-preco_texto, status, origem, confianca, observacao`. O fluxo n8n acrescenta `lote` (data +
-arquivo da rodada).
+Uma linha por preço. Na planilha do protótipo as colunas vêm com nomes legíveis: Página, Seção,
+Código, Produto, Variação, Medidas (cm), Preço (R$), Preço (texto original), Status, Origem,
+Confiança, Observação. No fluxo n8n os mesmos campos saem com nomes técnicos (`pagina`, `secao`,
+`codigo`, ...) mais `lote` (data + arquivo da rodada), para casar com os cabeçalhos da planilha
+Google.
 
 `status` é a coluna que decide o que vai para conferência:
 
