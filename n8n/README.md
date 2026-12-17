@@ -8,6 +8,10 @@ Arquivo para importar: `workflow-precos.json`
 
 ## O que o fluxo faz
 
+![Fluxo completo no editor do n8n](fluxo.png)
+
+O canvas acima é o fluxo já montado. O mesmo caminho em texto:
+
 ```
 Formulário (upload)  ─┐
 E-mail com PDF (IMAP) ─┴▶ Padroniza PDF ▶ Parâmetros ▶ Extrai texto por página ▶ Classifica páginas ▶ Página escaneada?
