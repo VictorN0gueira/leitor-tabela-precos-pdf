@@ -1,0 +1,10 @@
+# Protótipo (leitor de tabela de preços) — dependências (Python 3.12)
+# Extração de PDF digital (texto + posição) e geração da planilha:
+pdfplumber==0.11.10
+openpyxl==3.1.5
+
+# OCR da página escaneada, 100% offline (nenhum dado sai da máquina):
+PyMuPDF==1.28.0
+rapidocr-onnxruntime==1.4.4
+onnxruntime==1.32.0
+opencv-python==5.1.0.95

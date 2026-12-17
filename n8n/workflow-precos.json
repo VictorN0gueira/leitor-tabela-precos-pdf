@@ -1,0 +1,839 @@
+{
+  "name": "Tabela de preços do fornecedor: PDF para planilha com conferência",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Enviar tabela de preços (PDF)",
+        "formDescription": "Envie o PDF da tabela do fornecedor. O fluxo extrai produto, variação e preço e separa o que precisa de conferência.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "PDF da tabela",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".pdf",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "Processar tabela"
+        }
+      },
+      "id": "5dfadc7e-aacc-5ee1-be43-b94b46580252",
+      "name": "Formulário: enviar PDF",
+      "webhookId": "93a67f20-f8d7-520d-88bc-0df594e3d34c",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "downloadAttachments": true,
+        "options": {
+          "customEmailConfig": "[\"UNSEEN\"]"
+        }
+      },
+      "id": "3b4ea0f8-7cbb-54be-bec5-feff1c7fa81a",
+      "name": "E-mail com PDF (IMAP, desativado)",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        528
+      ],
+      "credentials": {
+        "imap": {
+          "id": "CONFIGURAR",
+          "name": "IMAP (configurar)"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Padroniza PDF: aceita o upload do formulário OU o anexo do e-mail e entrega sempre\n// o PDF em binary.data (para o Extract from File) + uma cópia em base64 no json (para a visão).\nconst LIMITE_BYTES = 20 * 1024 * 1024; // acima disso a IA de visão não recebe o arquivo\nconst saida = [];\nconst itens = $input.all();\n\nfor (let i = 0; i < itens.length; i++) {\n  const item = itens[i];\n  const bin = item.binary || {};\n  const chave = Object.keys(bin).find((k) => {\n    const b = bin[k] || {};\n    return String(b.mimeType || '').toLowerCase().includes('pdf') || /\\.pdf$/i.test(String(b.fileName || ''));\n  });\n  if (!chave) continue; // e-mail sem PDF anexo: nada a processar\n\n  let b64 = null;\n  let aviso = '';\n  try {\n    const buf = await this.helpers.getBinaryDataBuffer(i, chave);\n    if (buf.length > LIMITE_BYTES) {\n      aviso = `PDF com ${(buf.length / 1048576).toFixed(1)} MB: grande demais para enviar à IA de visão (limite ${LIMITE_BYTES / 1048576} MB).`;\n    } else {\n      b64 = buf.toString('base64');\n    }\n  } catch (e) {\n    aviso = `Não foi possível preparar o PDF para a IA de visão: ${e.message}`;\n  }\n\n  const j = item.json || {};\n  const remetente = (j.from && j.from.value && j.from.value[0] && j.from.value[0].address) || '';\n  saida.push({\n    json: {\n      arquivo: bin[chave].fileName || 'tabela-de-precos.pdf',\n      canal_entrada: (remetente || j.subject) ? 'e-mail' : 'formulário',\n      remetente,\n      assunto_email: j.subject || '',\n      recebido_em: $now.toFormat('yyyy-LL-dd HH:mm'),\n      pdf_base64: b64,\n      aviso_pdf: aviso,\n    },\n    binary: { data: bin[chave] },\n  });\n}\nreturn saida;\n"
+      },
+      "id": "23d2c629-0e91-5383-8b2b-b30a4d7ee9f2",
+      "name": "Padroniza PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "190d72a7-c591-5743-bd74-682c6f1b39ca",
+              "name": "planilha_id",
+              "value": "1hvE16siK-VhH8ckSYSGnfmyOkUAAHYXiiW6MOPI9SEM",
+              "type": "string"
+            },
+            {
+              "id": "ad3a4809-e2ec-57fa-b151-a7ec8794b944",
+              "name": "destinatario_conferencia",
+              "value": "conferencia@exemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "14f937ac-41b1-5b53-bf10-b49690566116",
+              "name": "remetente_email",
+              "value": "precos@exemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "a8e30a5d-ce9a-5731-8bc3-4638a581504f",
+              "name": "modelo_visao",
+              "value": "gpt-4o-mini",
+              "type": "string"
+            },
+            {
+              "id": "4a06e2ef-053e-516a-8f8a-3ad0d979a850",
+              "name": "limiar_chars_pagina_digital",
+              "value": 40,
+              "type": "number"
+            },
+            {
+              "id": "30475af2-d897-5b60-838c-a6ce4dd92ec9",
+              "name": "forcar_visao_paginas",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "9dc88c87-2136-5a88-8f14-83fd2d69b8a5",
+              "name": "confianca_minima",
+              "value": 0.9,
+              "type": "number"
+            },
+            {
+              "id": "4544419c-e260-509b-bbe3-174c6808fe3e",
+              "name": "razao_outlier",
+              "value": 0.6,
+              "type": "number"
+            },
+            {
+              "id": "635fc72e-7b79-5313-827e-b0242c39ad7d",
+              "name": "max_itens_email",
+              "value": 60,
+              "type": "number"
+            },
+            {
+              "id": "a1f0c2d4-7e3b-4c55-9b21-0d6e8f4a7c10",
+              "name": "motor_pdf",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "f52d9aa0-5350-515e-be26-19f4ec982f27",
+      "name": "Parâmetros",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        496,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {
+          "joinPages": false,
+          "keepSource": "json"
+        }
+      },
+      "id": "78f99271-94bb-5eb8-a8db-ccca057b919d",
+      "name": "Extrai texto por página",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        736,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Classifica páginas: separa página digital (tem texto) de página escaneada (sem texto).\n// A saída do Extract from File chega com text = [texto da pág. 1, texto da pág. 2, ...].\nconst base = $input.first().json || {};\nlet textos = base.text;\nif (typeof textos === 'string') textos = [textos];\nif (!Array.isArray(textos) || textos.length === 0) {\n  throw new Error('A extração de texto não devolveu nenhuma página. Confira se o arquivo é um PDF válido (e sem senha).');\n}\n\nconst limiar = Number(base.limiar_chars_pagina_digital);\nconst LIMIAR = Number.isFinite(limiar) && limiar > 0 ? limiar : 40;\nconst forcadas = new Set(\n  String(base.forcar_visao_paginas || '')\n    .split(/[,;\\s]+/)\n    .map((s) => parseInt(s, 10))\n    .filter((n) => Number.isInteger(n) && n > 0)\n);\n\nreturn textos.map((t, idx) => {\n  const texto = typeof t === 'string' ? t : '';\n  const chars = texto.replace(/\\s+/g, '').length;\n  const pagina = idx + 1;\n  const escaneada = chars < LIMIAR || forcadas.has(pagina);\n  return { json: { pagina, tipo: escaneada ? 'scan' : 'digital', chars, texto } };\n});\n"
+      },
+      "id": "9a45b419-a2cf-54ec-a28c-3d862b1d62bd",
+      "name": "Classifica páginas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        976,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4f97287a-37f4-5750-b1ff-8e42180c9afb",
+              "leftValue": "={{ $json.tipo }}",
+              "rightValue": "scan",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4452be3a-a07a-50e9-84b1-42bfe6495dbd",
+      "name": "Página escaneada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1216,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parser determinístico (texto digital). Adaptador do layout deste fornecedor:\n// só ESTRUTURA a linha (código, produto, variação, medidas, texto do preço).\n// Nenhuma regra de preço aqui: normalizar o valor e carimbar o status é trabalho do nó \"Valida e carimba status\".\nconst CODE = '[A-Z]{2,4}-\\\\d{2,3}';\nconst MED = '\\\\d+\\\\s*[×xX]\\\\s*\\\\d+\\\\s*[×xX]\\\\s*\\\\d+';\nconst TOK = '(?:sob\\\\s+consulta|[—–-]|\\\\d[\\\\d.]*(?:,\\\\d{2})?)';\nconst RE_GRID = new RegExp(`^(?:(${CODE})\\\\s+)?(.*?)\\\\s*(${MED})\\\\s+((?:${TOK}\\\\s*){3,})$`, 'i');\nconst RE_CODE_B = new RegExp(`^(${CODE})\\\\s*[·•–—|-]\\\\s+(.+)$`);\nconst RE_CODE_ONLY = new RegExp(`^(${CODE})\\\\s+(\\\\D+)$`);\nconst RE_LEADER = /^(.*?)\\s*(?:\\.\\s*){3,}\\s*(.*)$/;\nconst RE_TOKENS = new RegExp(TOK, 'gi');\nconst RE_RODAPE = /(P[áa]gina\\s+\\d+\\s+de\\s+\\d+)|^Documento\\s+fict/i;\nconst GRADES = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Couro'];\n\nconst num = (t) => Number(String(t).replace(/\\./g, '').replace(',', '.'));\nconst paginas = $input.all().map((i) => i.json).sort((a, b) => a.pagina - b.pagina);\nconst saida = [];\nconst push = (o) => saida.push({ json: o });\n\n// estado que atravessa páginas (o produto continua na página seguinte)\nlet produto = '', prefixo = '', pendCode = '';\nlet codigoB = '', produtoB = '', medidasB = '';\n\nfor (const pg of paginas) {\n  let linhas = String(pg.texto || '')\n    .split(/\\r?\\n/)\n    .map((l) => l.replace(/\\s+/g, ' ').trim())\n    .filter((l) => l && !RE_RODAPE.test(l));\n  if (pg.pagina > 1) linhas = linhas.slice(1); // cabeçalho repetido de cada página\n  const secao = (linhas[0] || '').replace(/\\s*\\(continua[^)]*\\)/i, '').trim();\n\n  let bufB = [];\n  let errata = false;\n  let ultimaErrata = null;\n  const doPagina = [];\n  let notaRodape = '';\n\n  for (const linha of linhas.slice(1)) {\n    // Errata (\"Correções desta edição\"): cada • é uma correção\n    if (/^Corre[çc][õo]es\\b/i.test(linha)) { errata = true; continue; }\n    if (errata) {\n      if (/^[•\\-–*]\\s*/.test(linha)) {\n        ultimaErrata = { _kind: 'errata', pagina: pg.pagina, texto: linha.replace(/^[•\\-–*]\\s*/, '') };\n        push(ultimaErrata);\n      } else if (ultimaErrata) {\n        ultimaErrata.texto += ' ' + linha; // continuação da linha anterior (mesmo objeto já enfileirado)\n      }\n      continue;\n    }\n\n    // Layout A: tabela em grade (código? + config + medidas + 5 colunas de preço)\n    const g = linha.match(RE_GRID);\n    if (g) {\n      const [, cod, meio, medidas, cauda] = g;\n      const tokens = cauda.match(RE_TOKENS) || [];\n      let codigo = cod || pendCode;\n      let config = meio.trim();\n      let conf = 1;\n      let nota = '';\n      if (!codigo) {\n        push({ _kind: 'linha', pagina: pg.pagina, secao, codigo: '', produto: '(linha não interpretada)', variacao: '', medidas_cm: medidas, preco_texto: '', origem: 'texto_digital', confianca: 0, observacao: `linha de preços sem código: \"${linha}\"`, forcar_revisar: true, sentinela: true });\n        continue;\n      }\n      if (cod && cod.split('-')[0] !== prefixo && pendCode !== cod) {\n        // produto novo na mesma linha da configuração: separa pelas 2 primeiras palavras (categoria + nome)\n        const w = config.split(' ');\n        produto = w.slice(0, 2).join(' ');\n        config = w.slice(2).join(' ');\n        conf = 0.95;\n        nota = 'produto e variação separados pela posição no texto';\n      }\n      pendCode = '';\n      prefixo = codigo.split('-')[0];\n      const fora = tokens.length !== GRADES.length;\n      if (fora) nota = (nota ? nota + ' | ' : '') + `linha com ${tokens.length} valores, esperado ${GRADES.length}: posição das grades incerta`;\n      for (let k = 0; k < GRADES.length; k++) {\n        push({ _kind: 'linha', pagina: pg.pagina, secao, codigo, produto, variacao: config ? `${config} · ${GRADES[k]}` : GRADES[k], medidas_cm: medidas.replace(/\\s+/g, ' '), preco_texto: tokens[k] || '', origem: 'texto_digital', confianca: conf, observacao: nota, forcar_revisar: fora });\n      }\n      continue;\n    }\n\n    // Layout B (código): \"BAS-180 · 180 × 90 × 76 cm\"\n    const cb = linha.match(RE_CODE_B);\n    if (cb) {\n      codigoB = cb[1];\n      const mm = cb[2].match(new RegExp(MED));\n      medidasB = mm ? mm[0].replace(/\\s+/g, ' ') : cb[2].trim();\n      if (bufB.length) produtoB = bufB[0]; // 1ª linha solta antes do código = nome do produto\n      bufB = [];\n      continue;\n    }\n\n    // Layout A (linha só com código + nome do produto, a configuração vem na linha de baixo)\n    const co = linha.match(RE_CODE_ONLY);\n    if (co) { pendCode = co[1]; produto = co[2].trim(); continue; }\n\n    // Layout B (opção): \"Freijó ........ R$ 6.850,00\" | \"Travertino ..... R$ 2.350\" | \"... sob consulta\"\n    const ld = linha.match(RE_LEADER);\n    if (ld) {\n      const rotulo0 = ld[1].trim();\n      const resto = ld[2];\n      const temPreco = /R\\$|sob\\s+consulta/i.test(resto) || /^[—–-]$/.test(resto.trim());\n      if (temPreco && codigoB && rotulo0) {\n        const tokens = resto.replace(/R\\$/gi, ' ').match(RE_TOKENS) || [];\n        const numericos = tokens.filter((t) => /\\d/.test(t));\n        let preco = tokens[0] || '';\n        let nota = '';\n        let forcar = false;\n        if (numericos.length >= 2) {\n          // preço promocional: o texto não diz qual é o vigente (negrito/riscado se perdem); assume o menor\n          const ord = numericos.slice().sort((a, b) => num(a) - num(b));\n          preco = ord[0];\n          nota = `preço promocional vigente (inferido como o menor dos dois); preço cheio ${ord[ord.length - 1]}`;\n          forcar = true;\n        }\n        const row = { _kind: 'linha', pagina: pg.pagina, secao, codigo: codigoB, produto: produtoB, variacao: rotulo0.replace(/\\*+$/, '').trim(), medidas_cm: medidasB, preco_texto: preco, origem: 'texto_digital', confianca: 1, observacao: nota, forcar_revisar: forcar };\n        if (/\\*$/.test(rotulo0)) row._asterisco = true;\n        doPagina.push(row);\n        bufB = [];\n        continue;\n      }\n    }\n\n    if (/^Preços\\s+em\\s+R\\$/i.test(linha)) { bufB = []; continue; }\n    if (/^\\*\\s*\\S/.test(linha)) { notaRodape = linha.replace(/^\\*\\s*/, ''); continue; }\n\n    // O que sobrou: se tem cara de preço e não foi lido, vira linha para conferir (nunca descartar em silêncio)\n    if (/\\d[\\d.]*,\\d{2}/.test(linha)) {\n      push({ _kind: 'linha', pagina: pg.pagina, secao, codigo: '', produto: '(linha não interpretada)', variacao: '', medidas_cm: '', preco_texto: '', origem: 'texto_digital', confianca: 0, observacao: `texto com valor que o parser não reconheceu: \"${linha}\"`, forcar_revisar: true, sentinela: true });\n      continue;\n    }\n    bufB.push(linha);\n  }\n\n  for (const r of doPagina) {\n    if (r._asterisco) {\n      r.observacao = (r.observacao ? r.observacao + ' | ' : '') + (notaRodape ? `nota (*): ${notaRodape}` : 'marcado com * (ver nota na página)');\n      r.forcar_revisar = true;\n      delete r._asterisco;\n    }\n    push(r);\n  }\n}\nreturn saida;\n"
+      },
+      "id": "731c1f98-026d-5bae-9301-f653f4a56b45",
+      "name": "Parser determinístico (texto digital)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1488,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepara chamada de visão: monta o corpo da requisição para a Messages API (PDF em base64 + instrução).\n// O texto da instrução abaixo é editável: é ele que diz à IA o que ler e como devolver.\nconst pdf = $('Padroniza PDF').first().json;\nconst cfg = $('Parâmetros').first().json;\nconst paginas = $input.all().map((i) => i.json.pagina);\n\nconst instrucao = [\n  'Você lê tabelas de preços de fornecedor. O PDF anexo tem páginas escaneadas (imagem).',\n  `Leia SOMENTE as páginas: ${paginas.join(', ')}.`,\n  'Para cada preço impresso nessas páginas, devolva um objeto. Responda APENAS com um array JSON válido, sem markdown e sem texto antes ou depois.',\n  'Campos de cada objeto:',\n  '- \"pagina\": número da página no PDF (número inteiro)',\n  '- \"secao\": título da seção da página (ex.: \"Lançamentos 2027\"), ou \"\"',\n  '- \"codigo\": código do produto como impresso (ex.: \"JUC-01\"), ou \"\"',\n  '- \"produto\": nome do produto como impresso',\n  '- \"variacao\": a coluna ou acabamento desta linha (ex.: \"Grade 1\", \"Couro\", \"Freijó\")',\n  '- \"medidas_cm\": medidas como impressas, ou \"\"',\n  '- \"preco_texto\": o valor EXATAMENTE como impresso (ex.: \"5.290,00\"); use \"—\" se a célula tem traço, \"sob consulta\" se estiver escrito, \"\" se estiver ilegível',\n  '- \"confianca\": número de 0 a 1 com o quanto você tem certeza de ter lido aquele valor corretamente',\n  'Regras: transcreva, não calcule, não corrija, não complete e não arredonde. Se um dígito estiver duvidoso, baixe a confiança. Uma linha por preço: cada célula da tabela é um objeto, inclusive as que têm traço. Ignore texto que não seja produto ou preço.',\n].join('\\n');\n\nconst modelo = String(cfg.modelo_visao || 'gpt-4o-mini');\nconst motor = String(cfg.motor_pdf || '').trim(); // vazio = o modelo lê o PDF nativamente; \"mistral-ocr\" força OCR do OpenRouter\n// Formato chat/completions (OpenAI): o PDF segue como content part \"file\" em data URL base64.\nconst corpo = pdf.pdf_base64\n  ? {\n      model: modelo,\n      max_tokens: 8000,\n      temperature: 0,\n      messages: [\n        {\n          role: 'user',\n          content: [\n            { type: 'text', text: instrucao },\n            { type: 'file', file: { filename: pdf.arquivo || 'tabela-de-precos.pdf', file_data: `data:application/pdf;base64,${pdf.pdf_base64}` } },\n          ],\n        },\n      ],\n    }\n  : null;\nif (corpo && motor) corpo.plugins = [{ id: 'file-parser', pdf: { engine: motor } }];\n\nreturn [{ json: { paginas_scan: paginas, aviso_pdf: pdf.aviso_pdf || '', corpo } }];\n"
+      },
+      "id": "15380726-ae18-5445-af5e-4abf19a4076a",
+      "name": "Prepara chamada de visão",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1488,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corpo) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "b3fb995a-405f-5268-a455-010375e0b02f",
+      "name": "IA de visão: lê página escaneada",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "position": [
+        1728,
+        464
+      ],
+      "credentials": {},
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lê resposta da IA: transforma o JSON devolvido pelo modelo em linhas (ainda sem status; quem carimba é a validação).\n// Qualquer falha (HTTP, resposta fora do formato, página sem itens) vira UMA linha \"revisar\", nunca um erro mudo.\nconst prep = $('Prepara chamada de visão').first().json;\nconst resp = ($input.first() || { json: {} }).json || {};\nconst paginasScan = prep.paginas_scan || [];\nconst secaoPadrao = 'Página escaneada (IA/visão)';\n\nconst sentinela = (msg) => [{\n  json: {\n    _kind: 'linha', pagina: paginasScan[0] || null, secao: secaoPadrao, codigo: '',\n    produto: `(página(s) ${paginasScan.join(', ')} escaneada(s) sem leitura)`, variacao: '', medidas_cm: '',\n    preco_texto: '', origem: 'ocr_scan', confianca: 0, forcar_revisar: true, sentinela: true,\n    observacao: `${msg} Conferir essa(s) página(s) manualmente no PDF.`,\n  },\n}];\n\nif (resp.error) {\n  const e = resp.error;\n  const m = (typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e))).toString().slice(0, 300);\n  return sentinela(`Falha na chamada à IA de visão: ${m}.` + (prep.aviso_pdf ? ' ' + prep.aviso_pdf : ''));\n}\nconst escolha = Array.isArray(resp.choices) && resp.choices[0] ? resp.choices[0] : null;\nif (escolha && escolha.error) {\n  const m = String(escolha.error.message || JSON.stringify(escolha.error)).slice(0, 300);\n  return sentinela(`A IA de visão devolveu erro: ${m}.`);\n}\nconst conteudo = escolha && escolha.message ? escolha.message.content : '';\nlet texto = (typeof conteudo === 'string'\n  ? conteudo\n  : Array.isArray(conteudo) ? conteudo.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('') : ''\n).trim();\nif (!texto) return sentinela('A IA de visão não devolveu texto.');\n\ntexto = texto.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();\nconst ini = texto.indexOf('[');\nconst fim = texto.lastIndexOf(']');\nlet lista;\ntry {\n  if (ini < 0 || fim <= ini) throw new Error('sem array JSON');\n  lista = JSON.parse(texto.slice(ini, fim + 1));\n  if (!Array.isArray(lista)) throw new Error('não é array');\n} catch (e) {\n  const corte = (escolha && escolha.finish_reason === 'length') ? ' (resposta cortada por limite de tamanho)' : '';\n  return sentinela(`Resposta da IA fora do formato esperado${corte}.`);\n}\n\nconst s = (v) => (v === null || v === undefined || typeof v === 'object' ? '' : String(v).trim());\nconst linhas = [];\nfor (const o of lista) {\n  if (!o || typeof o !== 'object') continue;\n  const pagina = parseInt(o.pagina, 10);\n  if (Number.isInteger(pagina) && paginasScan.length && !paginasScan.includes(pagina)) continue; // fora das páginas pedidas\n  const conf = Number(String(o.confianca).replace(',', '.'));\n  linhas.push({\n    json: {\n      _kind: 'linha', pagina: Number.isInteger(pagina) ? pagina : (paginasScan[0] || null),\n      secao: s(o.secao) || secaoPadrao, codigo: s(o.codigo), produto: s(o.produto), variacao: s(o.variacao),\n      medidas_cm: s(o.medidas_cm), preco_texto: s(o.preco_texto),\n      origem: 'ocr_scan', confianca: Number.isFinite(conf) ? Math.max(0, Math.min(1, conf)) : 0, observacao: '',\n    },\n  });\n}\nif (linhas.length === 0) return sentinela('A IA leu a página mas não encontrou nenhum preço.');\nreturn linhas;\n"
+      },
+      "id": "77e3f7ab-09df-585c-9f49-f327c9446595",
+      "name": "Lê resposta da IA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        464
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "ae083c69-fcec-5c98-bc87-555f765d7e84",
+      "name": "Junta digital + escaneado",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2224,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Valida e carimba status: único lugar com regras de preço e de anomalia.\n// Status possíveis: ok | revisar | indisponivel | sob_consulta\nconst cfg = $('Parâmetros').first().json || {};\nconst pdf = $('Padroniza PDF').first().json || {};\nconst RAZAO = Number(cfg.razao_outlier) > 0 ? Number(cfg.razao_outlier) : 0.6;\nconst CONF_MIN = Number.isFinite(Number(cfg.confianca_minima)) && cfg.confianca_minima !== '' ? Number(cfg.confianca_minima) : 0.9;\nconst lote = `${pdf.recebido_em || $now.toFormat('yyyy-LL-dd HH:mm')} | ${pdf.arquivo || 'arquivo.pdf'}`;\n\nconst str = (v) => (v === null || v === undefined || typeof v === 'object' ? '' : String(v).trim());\nconst semAcento = (t) => str(t).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\nconst fmtBRL = (v) => {\n  const [i, d] = Math.abs(v).toFixed(2).split('.');\n  return i.replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + ',' + d;\n};\nconst mediana = (a) => { const o = a.slice().sort((x, y) => x - y); const m = o.length >> 1; return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };\n\n// ---- 1. Normaliza o texto do preço -------------------------------------------------\nfunction parsePreco(texto) {\n  const t = str(texto);\n  const tl = semAcento(t);\n  if (t === '') return { valor: null, status: 'revisar', flag: 'valor ausente ou ilegível' };\n  if (/^[—–-]+$/.test(t)) return { valor: null, status: 'indisponivel', flag: 'grade/variação não disponível (—)' };\n  if (tl.includes('sob consulta')) return { valor: null, status: 'sob_consulta', flag: 'preço sob consulta' };\n  const m = t.replace(/R\\$/gi, '').match(/\\d[\\d.\\s,]*\\d|\\d/);\n  if (!m) return { valor: null, status: 'revisar', flag: `preço não reconhecido: \"${t}\"` };\n  const bruto = m[0].trim();\n  const partes = bruto.split(/[.,\\s]+/).filter(Boolean);\n  const temCent = partes.length > 1 && partes[partes.length - 1].length === 2;\n  const inteiro = temCent ? partes.slice(0, -1) : partes;\n  const agrupado = inteiro.length === 1 || (inteiro[0].length <= 3 && inteiro.slice(1).every((p) => p.length === 3));\n  if (!agrupado) return { valor: null, status: 'revisar', flag: `formato de preço não reconhecido: \"${t}\"` };\n  const valor = parseFloat(inteiro.join('') + (temCent ? '.' + partes[partes.length - 1] : ''));\n  if (!(valor > 0)) return { valor, status: 'revisar', flag: 'preço zerado' };\n  if (!temCent) return { valor, status: 'revisar', flag: 'valor sem centavos no documento — confirmar se é inteiro' };\n  if (bruto.slice(-3, -2) !== ',') return { valor, status: 'revisar', flag: `separador decimal suspeito (\"${bruto}\") — conferir se é ${fmtBRL(valor)}` };\n  return { valor, status: 'ok', flag: '' };\n}\n\nconst todos = $input.all().map((i) => i.json || {});\nconst linhas = [];\nconst erratas = [];\nfor (const j of todos) {\n  if (j._kind === 'errata') { erratas.push(j); continue; }\n  const ocr = j.origem === 'ocr_scan';\n  const c = Number(String(j.confianca).replace(',', '.'));\n  const ln = {\n    pagina: Number.isInteger(Number(j.pagina)) && j.pagina !== null && j.pagina !== '' ? Number(j.pagina) : null,\n    secao: str(j.secao), codigo: str(j.codigo), produto: str(j.produto), variacao: str(j.variacao),\n    medidas_cm: str(j.medidas_cm), preco_rs: null, preco_texto: str(j.preco_texto), status: 'revisar',\n    origem: ocr ? 'ocr_scan' : 'texto_digital',\n    confianca: Number.isFinite(c) ? Math.max(0, Math.min(1, c)) : (ocr ? 0 : 1),\n    observacao: '', sentinela: !!j.sentinela,\n  };\n  const obs = (m) => { if (m) ln.observacao = ln.observacao ? `${ln.observacao} | ${m}` : m; };\n  ln.obs = obs;\n  if (ln.sentinela) {\n    obs(str(j.observacao));\n  } else {\n    const p = parsePreco(ln.preco_texto);\n    ln.preco_rs = p.valor;\n    ln.status = p.status;\n    obs(p.flag);\n    obs(str(j.observacao));\n    if (ocr && p.status === 'ok') { ln.status = 'revisar'; obs('extraído de página escaneada (IA/visão): conferir'); }\n    if (ocr && p.status === 'indisponivel') obs('lido da imagem: confirmar que a célula é mesmo um traço');\n    if (ln.confianca < CONF_MIN && p.status === 'ok') { ln.status = 'revisar'; obs(`confiança baixa (${ln.confianca.toFixed(2)} < ${CONF_MIN})`); }\n    if (j.forcar_revisar && ln.status === 'ok') ln.status = 'revisar';\n  }\n  linhas.push(ln);\n}\n\n// ---- 2. Errata: valor corrigido manda sobre o impresso ------------------------------\nfor (const e of erratas) {\n  const texto = str(e.texto);\n  const mc = texto.match(/\\(([A-Z]{2,4}-\\d{2,3})\\)/);\n  if (!mc) {\n    linhas.push({ pagina: e.pagina || null, secao: 'Errata', codigo: '', produto: '(errata sem código)', variacao: '', medidas_cm: '', preco_rs: null, preco_texto: '', status: 'revisar', origem: 'texto_digital', confianca: 0, observacao: `errata sem código identificável: ${texto}`, sentinela: true, obs() {} });\n    continue;\n  }\n  const codigo = mc[1];\n  const alvosCodigo = linhas.filter((l) => l.codigo === codigo && !l.sentinela);\n  const mv = texto.match(/R\\$\\s*([\\d.]+,\\d{2})/);\n  const ma = texto.match(/,\\s*([A-Za-zçãéêíóôõ ]+?):\\s*R\\$/);\n  if (!alvosCodigo.length) {\n    linhas.push({ pagina: e.pagina || null, secao: 'Errata', codigo, produto: '(errata sem linha correspondente)', variacao: '', medidas_cm: '', preco_rs: null, preco_texto: '', status: 'revisar', origem: 'texto_digital', confianca: 0, observacao: `errata cita ${codigo} mas nenhuma linha foi lida com esse código: ${texto}`, sentinela: true, obs() {} });\n    continue;\n  }\n  if (mv && ma) {\n    const novo = parsePreco(mv[1]).valor;\n    const atr = semAcento(ma[1]);\n    const alvos = alvosCodigo.filter((l) => semAcento(l.variacao).includes(atr));\n    if (alvos.length && novo !== null) {\n      for (const l of alvos) {\n        const antigo = l.preco_texto;\n        l.preco_rs = novo; l.preco_texto = fmtBRL(novo); l.status = 'revisar';\n        l.obs(`corrigido pela errata (pág. ${e.pagina || '?'}): valor impresso era ${antigo || 'vazio'}`);\n      }\n      continue;\n    }\n    for (const l of alvosCodigo) { l.status = 'revisar'; l.obs(`errata não aplicada automaticamente (variação \"${ma[1].trim()}\" não localizada): ${texto}`); }\n    continue;\n  }\n  // aviso sem valor novo (saída de linha, volta de preço...): marca só as variações citadas no texto\n  const tl = semAcento(texto);\n  const termo = (l) => semAcento(l.variacao.split('·')[0].split(',')[0].trim());\n  const citadas = alvosCodigo.filter((l) => termo(l) && tl.includes(termo(l)));\n  for (const l of (citadas.length ? citadas : alvosCodigo)) {\n    l.obs(`errata pág. ${e.pagina || '?'}: ${texto}`);\n    if (l.status === 'ok') l.status = 'revisar';\n  }\n}\n\n// ---- 3. Preço fora da curva dentro da mesma linha de grades -------------------------\nconst gradeIdx = (v) => {\n  const m = semAcento(v).match(/(grade\\s*([1-4])|couro)\\s*$/);\n  return m ? (m[2] ? Number(m[2]) - 1 : 4) : -1;\n};\nconst configDe = (v) => str(v).replace(/\\s*[·,-]?\\s*(tecido\\s+)?(grade\\s*[1-4]|couro)\\s*$/i, '').trim();\nconst grupos = new Map();\nfor (const l of linhas) {\n  if (l.sentinela || l.preco_rs === null) continue;\n  const gi = gradeIdx(l.variacao);\n  if (gi < 0) continue;\n  const k = [l.codigo, l.medidas_cm, l.produto, configDe(l.variacao)].join('|');\n  if (!grupos.has(k)) grupos.set(k, []);\n  grupos.get(k).push({ l, gi });\n}\nfor (const g of grupos.values()) {\n  if (g.length < 3) continue;\n  g.sort((a, b) => a.gi - b.gi);\n  const v = g.map((x) => x.l.preco_rs);\n  const med = mediana(v);\n  const marcado = new Set();\n  for (let i = 1; i < v.length - 1; i++) {\n    if (v[i] < v[i - 1] && v[i] < v[i + 1] && v[i] < RAZAO * Math.min(v[i - 1], v[i + 1])) {\n      marcado.add(i);\n      g[i].l.status = 'revisar';\n      g[i].l.obs(`valor fora do padrão crescente das grades (vizinhos ${Math.round(v[i - 1])} e ${Math.round(v[i + 1])}) — possível erro de digitação`);\n    }\n  }\n  for (let i = 0; i < v.length; i++) {\n    if (marcado.has(i)) continue;\n    if (v[i] < 0.25 * med || v[i] > 4 * med) {\n      marcado.add(i);\n      g[i].l.status = 'revisar';\n      g[i].l.obs(`valor muito distante do restante da linha (mediana ${fmtBRL(med)}) — possível erro de digitação`);\n    }\n  }\n  let anterior = null;\n  for (let i = 0; i < v.length; i++) {\n    if (marcado.has(i)) continue;\n    if (anterior !== null && v[i] < anterior) {\n      g[i].l.status = 'revisar';\n      g[i].l.obs(`preço menor que o da grade anterior (${fmtBRL(v[i])} < ${fmtBRL(anterior)})`);\n    }\n    anterior = v[i];\n  }\n}\n\n// ---- 4. Linha duplicada --------------------------------------------------------------\nconst contagem = new Map();\nconst chave = (l) => [l.codigo, l.produto, l.variacao, l.medidas_cm].map(semAcento).join('|');\nfor (const l of linhas) { if (!l.sentinela) contagem.set(chave(l), (contagem.get(chave(l)) || 0) + 1); }\nfor (const l of linhas) {\n  const n = l.sentinela ? 0 : contagem.get(chave(l));\n  if (n > 1) { l.obs(`linha repetida no documento (${n} ocorrências com a mesma chave)`); if (l.status === 'ok') l.status = 'revisar'; }\n}\n\n// ---- 5. Saída no esquema canônico ----------------------------------------------------\nreturn linhas.map((l) => ({\n  json: {\n    lote, pagina: l.pagina, secao: l.secao, codigo: l.codigo, produto: l.produto, variacao: l.variacao,\n    medidas_cm: l.medidas_cm, preco_rs: l.preco_rs, preco_texto: l.preco_texto, status: l.status,\n    origem: l.origem, confianca: Math.round(l.confianca * 100) / 100, observacao: l.observacao,\n  },\n}));\n"
+      },
+      "id": "38b3c55c-7629-5afd-be22-92ddbe966394",
+      "name": "Valida e carimba status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Parâmetros').first().json.planilha_id }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Preços",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "id": "6211d921-8bc9-5c23-9b1f-81e8228a8d99",
+      "name": "Grava aba Preços (tudo)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [
+        2720,
+        160
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "5ICON6rxMOdUQr2o",
+          "name": "[VICTOR] - Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "01829896-28f3-5740-be67-416cc2cae58f",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "revisar",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "de7ae419-45b5-591d-a20b-9993cca4e8a1",
+      "name": "Status = revisar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2720,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Parâmetros').first().json.planilha_id }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Conferência",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "id": "7c2a04e3-ac08-5685-9529-df7d62fc7ad3",
+      "name": "Grava aba Conferência (só revisar)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [
+        2976,
+        384
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "5ICON6rxMOdUQr2o",
+          "name": "[VICTOR] - Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Monta e-mail de conferência: um único e-mail com os itens \"revisar\". Sem itens, não envia nada.\nconst cfg = $('Parâmetros').first().json || {};\nconst itens = $input.all().map((i) => i.json);\nif (itens.length === 0) return [];\n\nconst esc = (v) => String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst brl = (v) => (typeof v === 'number' ? v.toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d),)/g, '.') : '');\nconst MAX = Number(cfg.max_itens_email) > 0 ? Number(cfg.max_itens_email) : 60;\nconst arquivo = itens[0].lote || '';\nconst link = cfg.planilha_id ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(cfg.planilha_id)}` : '';\nconst doOcr = itens.filter((i) => i.origem === 'ocr_scan').length;\n\nconst linhasHtml = itens.slice(0, MAX).map((i) => `<tr>\n<td>${esc(i.pagina)}</td><td>${esc(i.codigo)}</td><td>${esc(i.produto)}</td><td>${esc(i.variacao)}</td>\n<td style=\"text-align:right\">${esc(brl(i.preco_rs) || i.preco_texto)}</td><td>${esc(i.origem === 'ocr_scan' ? 'IA/visão' : 'texto')}</td><td>${esc(i.observacao)}</td></tr>`).join('\\n');\nconst resto = itens.length > MAX ? `<p>... e mais ${itens.length - MAX} itens na aba Conferência.</p>` : '';\n\nconst html = `<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222\">\n<p>A tabela de preços <b>${esc(arquivo)}</b> foi lida e <b>${itens.length}</b> ${itens.length === 1 ? 'item precisa' : 'itens precisam'} da sua conferência antes de seguir (${doOcr} vindo(s) de página escaneada).</p>\n<table cellpadding=\"6\" cellspacing=\"0\" border=\"1\" style=\"border-collapse:collapse;border-color:#ccc;font-size:13px\">\n<tr style=\"background:#eee\"><th>Pág.</th><th>Código</th><th>Produto</th><th>Variação</th><th>Preço (R$)</th><th>Origem</th><th>Por que conferir</th></tr>\n${linhasHtml}\n</table>${resto}\n<p>${link ? `Aba <b>Conferência</b>: <a href=\"${link}\">abrir a planilha</a>. ` : ''}Preencha as colunas <b>decisao</b> e <b>valor_conferido</b> de cada linha.</p>\n<p style=\"color:#666\">Os itens com status ok seguem direto; o que não está nesta lista não precisa de conferência.</p></div>`;\n\nreturn [{ json: { assunto: `Conferência de preços: ${itens.length} ${itens.length === 1 ? 'item' : 'itens'} para revisar (${arquivo})`, html, total: itens.length } }];\n"
+      },
+      "id": "ca3cb9d2-9ff2-5b64-83ea-ffa95d01a8c2",
+      "name": "Monta e-mail de conferência",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2976,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Parâmetros').first().json.remetente_email }}",
+        "toEmail": "={{ $('Parâmetros').first().json.destinatario_conferencia }}",
+        "subject": "={{ $json.assunto }}",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "055faf52-7f16-5293-9adc-32b70360134a",
+      "name": "Avisa quem confere (e-mail)",
+      "webhookId": "9d050e70-cb52-43bb-93ae-64854d6dcd7c",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [
+        3216,
+        544
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "pz86n74KTXXgf19t",
+          "name": "[SUA CONTA] - SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "4bf48b26-297e-56d1-a531-b212bdbe3d04",
+      "name": "Segue direto (ok, indisponível, sob consulta)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2976,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 📘 Sobre o Fluxo\n- Lê a tabela de preços de um fornecedor em PDF e gera planilha normalizada.\n- Gatilho: upload no formulário (ou anexo de e-mail, se o IMAP for ligado).\n- Saída: uma linha por preço em `Preços`; só os duvidosos em `Conferência`.\n- Princípio: a máquina extrai e sinaliza, a pessoa confere o sinalizado.\n- Regra lê página digital; **IA de visão** lê só página escaneada.\n- Valor lido por IA sempre vai para conferência humana.\n- Status: `ok`, `revisar`, `indisponivel`, `sob_consulta`.",
+        "height": 380,
+        "width": 760
+      },
+      "id": "8fd38c78-c26e-5ad7-be96-d009603184a5",
+      "name": "Nota: Sobre o Fluxo",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -416
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### ⚙️ Como Configurar\n- Credenciais: Google Sheets OAuth2, SMTP e OpenAI (nó de visão); IMAP só para entrada por e-mail.\n- **Parâmetros**: trocar `planilha_id`, `destinatario_conferencia`, `remetente_email`.\n- Planilha com abas `Preços` e `Conferência`, cabeçalhos na linha 1 (lista no README).\n- ⚠️ Nenhum Error Workflow ligado: falha de Sheets/SMTP/PDF só aparece no histórico de execuções.\n- Sem credencial ou saldo na IA, a página escaneada vira uma linha `revisar` (não quebra).\n- Teste: executar o fluxo e enviar um PDF pelo formulário.",
+        "height": 380,
+        "width": 760,
+        "color": 6
+      },
+      "id": "af40e00a-f525-51b9-9865-dbf1302da612",
+      "name": "Nota: Como Configurar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        736,
+        -416
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1 📥 Entrada\n- **Formulário: enviar PDF** recebe o upload.\n- **E-mail com PDF (IMAP, desativado)** recebe por anexo; precisa de credencial IMAP.\n- **Padroniza PDF** pega o primeiro PDF do item e o entrega no formato único.\n- **Parâmetros** guarda os valores editáveis (ver nota ao lado).",
+        "height": 640,
+        "width": 480,
+        "color": 4
+      },
+      "id": "995327eb-937b-5ad1-9407-3f9eac186c37",
+      "name": "Nota: 1 Entrada",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Valores editáveis em **Parâmetros**\n- `limiar_chars_pagina_digital`: abaixo disso a página é escaneada\n- `forcar_visao_paginas`: ex. `5,6` manda essas páginas à IA\n- `confianca_minima` e `razao_outlier`: rigor da validação\n- `modelo_visao`, `motor_pdf` e `max_itens_email`",
+        "height": 376,
+        "width": 446
+      },
+      "id": "57dab5e1-f100-595c-a07f-a206b83b12f3",
+      "name": "Nota: Parâmetros editáveis",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1520,
+        -416
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2 📄 Extração e classificação\n- **Extrai texto por página** lê o texto digital, uma posição por página.\n- **Classifica páginas** marca como escaneada a página sem texto.\n- **Página escaneada?** manda sim para a IA e não para o parser.\n- ⚠️ Página escaneada com rodapé digital grande passa como digital: usar `forcar_visao_paginas`.",
+        "height": 320,
+        "width": 590
+      },
+      "id": "cc57bc52-35f5-5030-8db7-ad1ff80d289c",
+      "name": "Nota: 2 Extração e classificação",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        704,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3 🧮 Caminho digital (regras)\n- **Parser determinístico (texto digital)** lê grade, lista pontilhada e errata.\n- Só estrutura a linha; o preço é tratado na validação.\n- Linha que ele não entende vira `revisar`, nunca some.\n- ⚠️ Adaptador deste layout: fornecedor novo pede outro parser.",
+        "height": 320,
+        "width": 330
+      },
+      "id": "0f613744-a717-5248-b53a-a94a3d1ab9bf",
+      "name": "Nota: 3 Caminho digital",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 4 🤖 IA de visão (só página escaneada)\n- **Prepara chamada de visão** monta o pedido com o PDF e a instrução.\n- **IA de visão: lê página escaneada** chama o OpenAI e devolve o preço como impresso e a confiança.\n- **Lê resposta da IA** converte em linhas; falha vira uma linha `revisar`.\n- Instrução editável: `const instrucao` em **Prepara chamada de visão**.\n- Modelo: `modelo_visao` em **Parâmetros** (precisa aceitar PDF/imagem). `motor_pdf` vazio = leitura nativa; `mistral-ocr` força OCR.\n- ⚠️ O PDF do fornecedor é enviado à API externa (OpenAI e o provedor do modelo).",
+        "height": 270,
+        "width": 790,
+        "color": 5
+      },
+      "id": "a1f0cf6b-8d92-5d7d-b025-b3f7147fd073",
+      "name": "Nota: 4 IA de visão",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 🔁 Opcional: reaproveitar o script Python\n- Alternativa ao caminho de IA quando `extrair_precos.py` já é confiável.\n- **Read/Write Files from Disk** grava o PDF; **Execute Command** roda o script e gera o CSV.\n- **Extract from File (CSV)** devolve as linhas para **Junta digital + escaneado**.\n- ⚠️ Exige nó Execute Command habilitado no servidor e Python instalado.",
+        "height": 280,
+        "width": 560
+      },
+      "id": "7fbbeed3-5421-5ea2-a41f-4d96d65d28fa",
+      "name": "Nota: Opcional Python",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 5 ⚖️ Junta e valida\n- **Junta digital + escaneado** reúne as linhas dos dois caminhos.\n- **Valida e carimba status** normaliza o preço (`2.350` sem centavos, `5.640.00` suspeito).\n- Aplica a errata (valor impresso x corrigido).\n- Marca preço fora da curva, promoção, sob consulta, traço, repetida, confiança baixa.\n- Valor de `confianca_minima` e `razao_outlier` em **Parâmetros**.",
+        "height": 360,
+        "width": 500
+      },
+      "id": "7d0ad91e-8dca-5c5d-bdda-3068ecde9826",
+      "name": "Nota: 5 Junta e valida",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2176,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 6 📊 Planilha e separação\n- **Grava aba Preços (tudo)** guarda toda linha com status e motivo.\n- **Status = revisar?** separa o que precisa de conferência.\n- **Segue direto (ok, indisponível, sob consulta)** é o fim do que não precisa de pessoa.\n- Planilha escolhida por `planilha_id` em **Parâmetros**.",
+        "height": 250,
+        "width": 480,
+        "color": 5
+      },
+      "id": "f35f828c-1435-569f-a999-d8c9376a45ba",
+      "name": "Nota: 6 Planilha e separação",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2688,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 7 🙋 Conferência humana\n- **Grava aba Conferência (só revisar)** lista só os itens duvidosos.\n- A pessoa preenche `decisao` e `valor_conferido` em cada linha.\n- **Monta e-mail de conferência** gera um e-mail único; sem `revisar`, não gera nada.\n- **Avisa quem confere (e-mail)** envia a lista; destinatário em **Parâmetros**.\n- Texto do e-mail: `assunto` e `html` no fim de **Monta e-mail de conferência**.\n- A carga final (ERP) só vem depois dessa conferência.",
+        "height": 340,
+        "width": 470,
+        "color": 2
+      },
+      "id": "c03f3ca1-64c6-5f34-aa83-b21ba5f75522",
+      "name": "Nota: 7 Conferência humana",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3184,
+        176
+      ]
+    }
+  ],
+  "connections": {
+    "Formulário: enviar PDF": {
+      "main": [
+        [
+          {
+            "node": "Padroniza PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-mail com PDF (IMAP, desativado)": {
+      "main": [
+        [
+          {
+            "node": "Padroniza PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Padroniza PDF": {
+      "main": [
+        [
+          {
+            "node": "Parâmetros",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parâmetros": {
+      "main": [
+        [
+          {
+            "node": "Extrai texto por página",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrai texto por página": {
+      "main": [
+        [
+          {
+            "node": "Classifica páginas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classifica páginas": {
+      "main": [
+        [
+          {
+            "node": "Página escaneada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Página escaneada?": {
+      "main": [
+        [
+          {
+            "node": "Prepara chamada de visão",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parser determinístico (texto digital)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepara chamada de visão": {
+      "main": [
+        [
+          {
+            "node": "IA de visão: lê página escaneada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IA de visão: lê página escaneada": {
+      "main": [
+        [
+          {
+            "node": "Lê resposta da IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parser determinístico (texto digital)": {
+      "main": [
+        [
+          {
+            "node": "Junta digital + escaneado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lê resposta da IA": {
+      "main": [
+        [
+          {
+            "node": "Junta digital + escaneado",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Junta digital + escaneado": {
+      "main": [
+        [
+          {
+            "node": "Valida e carimba status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valida e carimba status": {
+      "main": [
+        [
+          {
+            "node": "Grava aba Preços (tudo)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Status = revisar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status = revisar?": {
+      "main": [
+        [
+          {
+            "node": "Grava aba Conferência (só revisar)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Monta e-mail de conferência",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Segue direto (ok, indisponível, sob consulta)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Monta e-mail de conferência": {
+      "main": [
+        [
+          {
+            "node": "Avisa quem confere (e-mail)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveManualExecutions": true,
+    "timezone": "America/Recife",
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  }
+}

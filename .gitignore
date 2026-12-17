@@ -1,0 +1,6 @@
+# Artefatos de execução
+codigo/_render/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
